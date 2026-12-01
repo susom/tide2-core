@@ -2,6 +2,7 @@
 
 import dataclasses
 import math
+import re
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,6 +11,7 @@ from tide2.anonymizers import cell
 from tide2.anonymizers.cell import AnonymizationPolicy
 from tide2.anonymizers.cell import check_acc_num_secrets
 from tide2.anonymizers.cell import parse_text_operators
+from tide2.cryptographic.date_jitter import AGE_CAP_OFF
 from tide2.cryptographic.date_jitter import DEFAULT_MAX_AGE
 from tide2.cryptographic.date_jitter import DEFAULT_MAX_JITTER_DAYS
 from tide2.cryptographic.date_jitter import DEFAULT_MIN_JITTER_DAYS
@@ -50,9 +52,21 @@ def test_bad_jitter() -> None:
         AnonymizationPolicy(min_jitter_days=1)
 
 
-@pytest.mark.parametrize("max_age", [0, 151, 90.9, True, None, {}, math.inf])
+@pytest.mark.parametrize("max_age", [0, -2, 151, 90.9, True, None, {}, math.inf])
 def test_bad_max_age(max_age: object) -> None:
     with pytest.raises(ValueError, match="max_age"):
+        AnonymizationPolicy(max_age=max_age)
+
+
+@pytest.mark.parametrize("max_age", [-1, "-1"])
+def test_max_age_cap_off(max_age: object) -> None:
+    assert AnonymizationPolicy(max_age=max_age).max_age == AGE_CAP_OFF == -1
+
+
+@pytest.mark.parametrize("max_age", [0, -2, 151])
+def test_bad_max_age_message(max_age: int) -> None:
+    message = f"max_age must be between 1 and 150, or -1 for no age cap, got {max_age}."
+    with pytest.raises(ValueError, match=re.escape(message)):
         AnonymizationPolicy(max_age=max_age)
 
 

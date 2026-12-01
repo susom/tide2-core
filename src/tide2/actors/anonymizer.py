@@ -57,6 +57,7 @@ from tide2.anonymizers.masking import MaskingAnonymizer
 from tide2.anonymizers.zip_code import DEFAULT_ZIP_MODE
 from tide2.anonymizers.zip_code import ZIP_ENTITY_ALIASES
 from tide2.anonymizers.zip_code import ZipCodeAnonymizer
+from tide2.cryptographic.date_jitter import AGE_CAP_OFF
 from tide2.cryptographic.date_jitter import UNCAPPED_DATES_WARNING
 from tide2.cryptographic.date_jitter import resolve_date_jitter
 from tide2.utils.nulls import is_null
@@ -271,7 +272,7 @@ class AnonymizerWorker:
             operators.update({"DATE_TIME": OperatorConfig("masking"), "DATE": OperatorConfig("masking")})
         else:
             date_params: dict[str, Any] = {"jitter": date_jitter}
-            if not is_null_or_blank(birth_date):
+            if not is_null_or_blank(birth_date) and self.max_age != AGE_CAP_OFF:
                 date_params.update({"birth_date": birth_date, "max_age": self.max_age})
             operators.update(
                 {
@@ -677,7 +678,13 @@ class AnonymizerWorker:
             if result is not None and result["stage_status"] == FAILED:
                 logger.error("anonymizer masked an entity of a note: %s", result["stage_reason"])
             # Masked dates (jitter_required) carry no jitter and need no birth date.
-            if has_birth_date and result is not None and result["jitter"] is not None and is_null_or_blank(birth_date):
+            if (
+                has_birth_date
+                and self.max_age != AGE_CAP_OFF
+                and result is not None
+                and result["jitter"] is not None
+                and is_null_or_blank(birth_date)
+            ):
                 missing_birth_dates += 1
 
             original_text_hashes.append(original_text_hash)

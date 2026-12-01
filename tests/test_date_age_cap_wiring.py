@@ -62,6 +62,30 @@ def test_cell_caps_with_birth_date() -> None:
     )
 
 
+def test_cell_cap_off_ignores_birth_date_without_warning(caplog: pytest.LogCaptureFixture) -> None:
+    off = AnonymizationPolicy(max_age=-1)
+    cell._warn_no_birth_date.cache_clear()
+    with caplog.at_level(logging.WARNING, logger=cell.__name__):
+        with_birth = cell.anonymize_cell("2023-03-15", "DATE", SALT, KEY, jitter=5, birth_date=DOB, policy=off)
+        without = cell.anonymize_cell("2023-03-15", "DATE", SALT, KEY, jitter=5, policy=off)
+    assert with_birth == without == "2023-03-20"
+    assert caplog.records == []
+
+
+def test_worker_cap_off_ignores_birth_date(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING, logger="tide2.actors.anonymizer"):
+        out = _worker(max_age=-1).process_batch(_batch([DOB, None]))
+    assert out["anonymized_note_text"] == ["Seen 2023-03-20."] * 2
+    assert caplog.records == []
+
+
+@pytest.mark.parametrize(("max_age", "warns"), [(-1, False), (90, True)])
+def test_runner_no_birth_date_warning_follows_cap(caplog: pytest.LogCaptureFixture, max_age: int, warns: bool) -> None:
+    with caplog.at_level(logging.WARNING, logger=local_runner.__name__):
+        local_runner._warn_if_no_birth_date(["note_text"], max_age)
+    assert bool(caplog.records) is warns
+
+
 def test_cell_matches_process_note_with_birth_date() -> None:
     worker = _worker()
     for value, entity_type in [("2023-03-15", "DATE"), ("2024-06-10 14:30:00", "DATE_TIME"), ("2019-01-01", "DATE")]:
@@ -127,7 +151,7 @@ def test_warnings_do_not_log_note_identifiers_or_dates(caplog: pytest.LogCapture
         worker.process_batch(_batch([None]))
         cell.anonymize_cell("2023-03-15", "DATE", SALT, KEY, jitter=5, birth_date=DOB)
         cell.anonymize_cell("2023-03-15", "DATE", SALT, KEY, jitter=5)
-        local_runner._warn_if_no_birth_date(["note_text"])
+        local_runner._warn_if_no_birth_date(["note_text"], 90)
     assert caplog.records
     for needle in (text_hash[:16], DOB, "2023-03-15", NOTE):
         assert needle not in caplog.text
@@ -160,13 +184,13 @@ def test_worker_max_age_and_factory() -> None:
     assert worker_cls().max_age == 80
 
 
-@pytest.mark.parametrize("max_age", [0, -1, 151])
+@pytest.mark.parametrize("max_age", [0, -2, 151])
 def test_worker_invalid_max_age_raises(max_age: int) -> None:
     with pytest.raises(ValueError, match="max_age"):
         _worker(max_age=max_age)
 
 
-@pytest.mark.parametrize("max_age", [0, -1, 151])
+@pytest.mark.parametrize("max_age", [0, -2, 151])
 def test_runner_rejects_invalid_max_age_before_ray_starts(monkeypatch: pytest.MonkeyPatch, max_age: int) -> None:
     runner = local_runner.LocalJobRunner()
 
@@ -272,9 +296,9 @@ def test_stage_contracts_carry_birth_date_but_the_sink_does_not() -> None:
 
 def test_runner_warns_when_the_column_is_missing(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING, logger=local_runner.__name__):
-        local_runner._warn_if_no_birth_date(["note_text", "BIRTH_DATE"])
+        local_runner._warn_if_no_birth_date(["note_text", "BIRTH_DATE"], 90)
         assert not caplog.records
-        local_runner._warn_if_no_birth_date(["note_text", "jitter"])
+        local_runner._warn_if_no_birth_date(["note_text", "jitter"], 90)
     assert [r.getMessage() for r in caplog.records] == [
         "No birth_date column in the input: dates are shifted but not capped at the maximum age; "
         "ages over 89 may be revealed"
@@ -296,6 +320,11 @@ def test_cli_forwards_max_age_to_anonymizer(fake_runner: MagicMock) -> None:
     assert fake_runner.run_anonymization.call_args.kwargs["max_age"] == 90
     cli.main([*base, "--max-age", "95"])
     assert fake_runner.run_anonymization.call_args.kwargs["max_age"] == 95
+
+
+def test_cli_accepts_cap_off(fake_runner: MagicMock) -> None:
+    cli.main(["run", "anonymizer", "--input", "in", "--output", "out", "--salt", "s", "--key", "k", "--max-age", "-1"])
+    assert fake_runner.run_anonymization.call_args.kwargs["max_age"] == -1
 
 
 def test_cli_forwards_max_age_to_pipeline(fake_runner: MagicMock) -> None:

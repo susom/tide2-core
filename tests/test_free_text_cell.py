@@ -41,9 +41,16 @@ def _fresh_workers():
     free_text._worker.cache_clear()
 
 
-def _free_text(text: str = TEXT, spans=SPANS, acc_num_hash: bool = False, zip_mode: str | None = None, **kwargs):
+def _free_text(
+    text: str = TEXT,
+    spans=SPANS,
+    acc_num_hash: bool = False,
+    zip_mode: str | None = None,
+    max_age: int = 90,
+    **kwargs,
+):
     text_operators = {"ACC_NUM": "acc_num_hash"} if acc_num_hash else None
-    policy = AnonymizationPolicy(text_operators=text_operators, zip_mode=zip_mode)
+    policy = AnonymizationPolicy(text_operators=text_operators, zip_mode=zip_mode, max_age=max_age)
     params = {
         "patient_id": "FAKE-P0001",
         "acc_num_salt": ACC_SALT,
@@ -85,6 +92,15 @@ def test_date_is_capped_at_max_age() -> None:
     birth = date(1900, 1, 1)
     expected = cell.anonymize_cell("2025-03-14", "DATE", SALT, KEY, patient_id="P1", birth_date=birth)
     assert expected in _free_text(text, spans, patient_id="P1", birth_date=birth)
+
+
+def test_cap_off_applies_no_cap_with_birth_date() -> None:
+    text = "Seen on 2025-03-14."
+    spans = [_span(text, "2025-03-14", "DATE")]
+    birth = date(1900, 1, 1)
+    uncapped = _free_text(text, spans, patient_id="P1")
+    assert _free_text(text, spans, patient_id="P1", birth_date=birth, max_age=-1) == uncapped
+    assert _free_text(text, spans, patient_id="P1", birth_date=birth) != uncapped
 
 
 def test_acc_num_uses_accession_settings() -> None:

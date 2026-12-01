@@ -37,6 +37,7 @@ from tide2.anonymizers.guarded import mask
 from tide2.anonymizers.guarded import safe_entity_type
 from tide2.anonymizers.hips_alphanumeric import HipsAlphaNumericAnonymizer
 from tide2.anonymizers.keyed_hash import KeyedHashAnonymizer
+from tide2.cryptographic.date_jitter import AGE_CAP_OFF
 from tide2.cryptographic.date_jitter import DEFAULT_MAX_AGE
 from tide2.cryptographic.date_jitter import DEFAULT_MAX_JITTER_DAYS
 from tide2.cryptographic.date_jitter import DEFAULT_MIN_JITTER_DAYS
@@ -233,6 +234,9 @@ class AnonymizationPolicy:
     so ``text_operators`` picks a method for each entity type there. A structured cell is always anonymized: to
     keep a column, do not send it to anonymization.
 
+    ``max_age`` is a whole number of years from 1 to 150, or ``AGE_CAP_OFF`` (-1) for no age cap: with -1 dates
+    are shifted but never capped, also when a ``birth_date`` is given, and no missing-birth-date warning is logged.
+
     Raises:
         ValueError: If a value is out of range or ``text_operators`` is invalid.
     """
@@ -392,7 +396,7 @@ def anonymize_cell(  # noqa: PLR0911
         jitter: Explicit date jitter in days; wins over ``patient_id``.
         birth_date: Real birth date of the patient. Dates after the ``policy.max_age``-th
             birthday are moved to it; without it dates are not capped (a warning is
-            logged once per process).
+            logged once per process). Ignored when ``policy.max_age`` is ``AGE_CAP_OFF``.
         full_date: Real full date of the row. Required for the part types
             (``DATE_DAY``, ``DATE_MONTH``, ``DATE_YEAR``), where ``value`` is the day,
             month or year held on its own and the result is that part of the shifted
@@ -456,7 +460,7 @@ def anonymize_cell(  # noqa: PLR0911
     if entity_type in FREE_TEXT_ENTITY_TYPES:
         from tide2.anonymizers.free_text import anonymize_free_text  # heavy imports, free text only
 
-        if is_null_or_blank(birth_date):
+        if is_null_or_blank(birth_date) and policy.max_age != AGE_CAP_OFF:
             _warn_no_birth_date()
         return anonymize_free_text(
             text, recognizer_results, salt, key, patient_id, jitter, birth_date, acc_num_salt, acc_num_study_id, policy
@@ -478,11 +482,12 @@ def anonymize_cell(  # noqa: PLR0911
         else:
             resolved = int(jitter)  # type: ignore[arg-type]
         operator, params = date_jitter, {"jitter": resolved}
-        if is_null_or_blank(birth_date):
-            _warn_no_birth_date()
-        else:
-            params["birth_date"] = birth_date
-            params["max_age"] = policy.max_age
+        if policy.max_age != AGE_CAP_OFF:
+            if is_null_or_blank(birth_date):
+                _warn_no_birth_date()
+            else:
+                params["birth_date"] = birth_date
+                params["max_age"] = policy.max_age
         if entity_type in DATE_PART_ENTITY_TYPES:
             params["full_date"] = full_date
     elif method == "hash":
