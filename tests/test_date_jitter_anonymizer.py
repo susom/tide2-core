@@ -29,6 +29,8 @@ from tide2.anonymizers.date_jitter import _shift_cached
 from tide2.anonymizers.guarded import end_note
 from tide2.anonymizers.guarded import guarded
 from tide2.anonymizers.guarded import start_note
+from tide2.cryptographic.date_jitter import AGE_CAP_OFF
+from tide2.cryptographic.date_jitter import validate_max_age
 
 
 class TestDateJitterAnonymizer:
@@ -607,7 +609,15 @@ class TestAgeCap:
             end_note()
         assert [kind for kind, _ in events] == ["error"]
 
-    @pytest.mark.parametrize("max_age", [0, -1, 151, "abc", None])
+    def test_validate_max_age_truncates_before_the_cap_off_check(self):
+        assert validate_max_age(-1.5) == AGE_CAP_OFF
+
+    def test_cap_off_with_birth_date(self):
+        """max_age -1 applies no cap, also with a birth_date; 90 caps the same date."""
+        assert _capped("2023-03-15", max_age=-1) == "2023-03-20"
+        assert _capped("2023-03-15", max_age=90) == "2020-06-20"
+
+    @pytest.mark.parametrize("max_age", [0, -2, 151, "abc", None])
     def test_invalid_max_age_turns_the_cap_off(self, max_age):
         """The anonymizer does not check max_age; the job runners reject it before they start."""
         assert _capped("2023-03-15", max_age=max_age) == "2023-03-20"

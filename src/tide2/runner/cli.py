@@ -545,7 +545,8 @@ Examples:
         type=int,
         default=DEFAULT_MAX_AGE,
         help="Dates after this birthday are moved to it, for notes with a birth_date column value; without "
-        "the column dates are not capped and a warning is logged (anonymizer/pipeline jobs, default: 90)",
+        "the column dates are not capped and a warning is logged. -1 turns the cap off, also with a "
+        "birth_date column (anonymizer/pipeline jobs, default: 90)",
     )
     run_p.add_argument(
         "--zip-mode",

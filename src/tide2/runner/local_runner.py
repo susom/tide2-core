@@ -55,6 +55,7 @@ import ray.data.exceptions
 from ray.data.checkpoint import CheckpointConfig
 from ray.data.dataset import Dataset
 
+from tide2.cryptographic.date_jitter import AGE_CAP_OFF
 from tide2.cryptographic.date_jitter import DEFAULT_MAX_AGE
 from tide2.cryptographic.date_jitter import DEFAULT_MAX_JITTER_DAYS
 from tide2.cryptographic.date_jitter import DEFAULT_MIN_JITTER_DAYS
@@ -609,9 +610,12 @@ def _check_streamed_row_parity(input_rows: int, output_rows: int) -> None:
     )
 
 
-def _warn_if_no_birth_date(columns: Iterable[str]) -> None:
-    """Warn once for a run whose input has no ``birth_date`` column, so dates are not age-capped."""
-    if "birth_date" not in {column.lower() for column in columns}:
+def _warn_if_no_birth_date(columns: Iterable[str], max_age: int) -> None:
+    """Warn once for a run whose input has no ``birth_date`` column, so dates are not age-capped.
+
+    No warning when ``max_age`` is ``AGE_CAP_OFF``: the cap is off on purpose.
+    """
+    if max_age != AGE_CAP_OFF and "birth_date" not in {column.lower() for column in columns}:
         logger.warning("No birth_date column in the input: %s", UNCAPPED_DATES_WARNING)
 
 
@@ -1611,7 +1615,7 @@ class LocalJobRunner:
             "stage_status_json",
         ]
         columns = detect_columns(input_files[0], required_cols, optional_cols)
-        _warn_if_no_birth_date(columns)
+        _warn_if_no_birth_date(columns, policy.max_age)
 
         ctx = ray.data.DataContext.get_current()
         logger.info("Anonymization job starting")
@@ -2586,7 +2590,7 @@ class LocalJobRunner:
             contracts.append(("recognizer", RECOGNIZER_STAGE_COLUMNS))
         contracts.append(("anonymizer", ANONYMIZER_STAGE_COLUMNS))
         final_columns = validate_stage_columns(input_info.columns | {"text_hash", "row_id"}, contracts)
-        _warn_if_no_birth_date(input_info.columns)
+        _warn_if_no_birth_date(input_info.columns, AnonymizationPolicy.from_mapping(anonymizer_kwargs).max_age)
 
         # --- Resolve pools and CPU budget, then admit or fail fast ---
         pool_minimums: dict[str, float] = {}

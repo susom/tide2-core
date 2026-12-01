@@ -139,7 +139,7 @@ TIDE 2.0 is a Python package for anonymizing sensitive data in healthcare and re
   | Field | Default | CLI |
   |---|---|---|
   | `min_jitter_days`, `max_jitter_days` | 3, 180 | `--min-jitter-days`, `--max-jitter-days` |
-  | `max_age` | 90 | `--max-age` |
+  | `max_age` (1 to 150, or -1 for no age cap) | 90 | `--max-age` |
   | `text_operators` (free text only) | none | `--text-operators` |
   | `jitter_required` | off | `--jitter-required` |
   | `fpe_mode` | `strict` | `--fpe-mode` |
@@ -803,7 +803,9 @@ shifted date later than the shifted 90th birthday (birth date plus 90 years plus
 jitter) becomes that date, so no shifted date shows an age over 89. All events after
 it land on the same day, so their order and intervals are lost. The birth date
 itself and earlier dates are only shifted. `--max-age` (default 90, 1 to 150) changes
-the birthday; the CLI, the runners and `AnonymizationPolicy` reject any other value before the job starts.
+the birthday; `--max-age -1` turns the cap off, also when a `birth_date` is given, and no
+missing-birth-date warning is logged. The CLI, the runners and `AnonymizationPolicy` reject any other value before
+the job starts.
 The column
 travels through the stages like `jitter` but is never written to the anonymizer
 output. For cells, pass `birth_date` to `anonymize_cell` and `max_age` in its `policy`.

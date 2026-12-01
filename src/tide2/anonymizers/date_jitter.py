@@ -30,6 +30,7 @@ from presidio_anonymizer.operators import OperatorType
 
 from tide2.anonymizers.guarded import record_fallback
 from tide2.cryptographic.date_jitter import ABSOLUTE_MIN_JITTER_DAYS
+from tide2.cryptographic.date_jitter import AGE_CAP_OFF
 from tide2.cryptographic.date_jitter import DEFAULT_MAX_AGE
 from tide2.cryptographic.date_jitter import validate_max_age
 from tide2.utils.nulls import BLANK_NULL_STRINGS
@@ -131,7 +132,8 @@ class DateJitterAnonymizer(Operator):
     a shifted date later than the shifted ``max_age``-th birthday (default 90,
     birthday plus jitter) becomes that date, so every event after it gets the same
     date and no shifted date reveals an age over ``max_age``. Yearless and year-only
-    values are not capped. An invalid ``max_age`` (outside 1 to 150, or not a number)
+    values are not capped. A ``max_age`` of -1 (``AGE_CAP_OFF``) turns the cap off, also
+    with a ``birth_date``. An invalid ``max_age`` (outside 1 to 150, or not a number)
     turns the cap off instead of raising: the anonymizer does not check it, and the
     job runners reject it before they start.
     A capped date is the shifted birthday, so together with the jitter it gives the real
@@ -271,7 +273,8 @@ class DateJitterAnonymizer(Operator):
                   real birth date. Optional; null or absent turns the age cap off.
                 - max_age (int): The age at which dates are capped: after the jitter,
                   a date later than the shifted ``max_age``-th birthday becomes that
-                  date. Optional, default 90. A value outside 1 to 150 (or not a
+                  date. Optional, default 90. -1 turns the cap off, also with a
+                  ``birth_date``. A value outside 1 to 150 (or not a
                   number) turns the cap off instead of raising; the job runners
                   reject it before they start.
 
@@ -639,9 +642,11 @@ def _age_cap(birth_date: date, max_age: int) -> date:
 
 
 def _age_cap_or_none(birth_date: date, max_age: Any) -> date | None:
-    """Return the age cap, or None when ``max_age`` is not a valid age (the cap is then off)."""
+    """Return the age cap, or None when ``max_age`` is ``AGE_CAP_OFF`` or not a valid age (the cap is then off)."""
     try:
         age = validate_max_age(max_age)
     except (ValueError, TypeError):
+        return None
+    if age == AGE_CAP_OFF:
         return None
     return _age_cap(birth_date, age)
